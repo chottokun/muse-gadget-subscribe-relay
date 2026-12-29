@@ -234,8 +234,8 @@
   - **ループ防止マーカー:** 中継メッセージは設定した `marker`（既定
     `[agent-reply-relay]`）で始めます。`watcher.py`・`reply_relay_watcher.py`・
     `relay/agent_reply_relay.py` の3か所で一致させてください。
-  - 送信失敗は最大 **3回** 再試行し、その後 `failed` として記録します。送信
-    成否不明のものを自動再送することはありません。
+  - 送信失敗（成否不明となり得るソケット例外を含む）は最大 **3回**
+    再試行し、その後 `failed` として記録します。
 - **[本リポジトリ観測]** `relay/agent_reply_relay.py` は Discord チャンネル
   返信向けの任意のポーリング安全網で、`check` / `commit` / `seed-except-latest`
   を分離しています。

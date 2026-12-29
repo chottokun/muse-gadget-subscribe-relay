@@ -4,7 +4,8 @@ Agent cron output dir (inotify + 30s reconcile) -> parse ## Response ->
 musegadget socket send into the target chat, marker-first.
 Dedupe: filename+sha256 ledger, at-most-once after ok, max 3 retries.
 Loop guard: message starts with the relay marker; the subscribe watcher
-and the polling relay both exclude marker-start text. Freshness 600s,
+excludes marker-start text (the polling relay only excludes substrings
+configured via RELAY_EXCLUDE). Freshness 600s,
 seed on first run (no backfill). Exports response-text hashes so the
 polling backstop does not duplicate.
 

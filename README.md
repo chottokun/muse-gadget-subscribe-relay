@@ -48,7 +48,8 @@ agent reply --(cron output / Discord)--> reply relay --> chat (marker-prefixed)
   hint; the confirm query against the DB is the source of truth.
 - Dedupe: `message_id` ledger (watcher), filename+sha256 ledger
   (reply relay), at-most-once wake consumption (static gate).
-  No auto-resend; send outcome unknown stays unknown.
+  No resend after `ok`; failed sends (including socket exceptions)
+  retry up to 3 times before being marked `failed`.
 - Freshness guard (600s) and seed-on-first-run prevent backfill wakes.
 - Loop guard: relayed text starts with the relay marker; the watcher
   excludes marker-start text. The marker must match across watcher,
@@ -200,7 +201,7 @@ Each stage maintains its own durable ledger so stages stay decoupled and duplica
 - **Subscribe store (`data/subscribe.db`):** SQLite `WAL` + `synchronous=FULL` with `message_id PRIMARY KEY` and `INSERT OR IGNORE`, plus atomic `data/state.json` counters.
 - **Watcher ledger (`data/watcher_ledger.json`):** Stores up to 5,000 seen `message_id`s atomically (mode `0600`). Accepted messages are appended with `fsync` to `data/watcher_queue.jsonl` (and optionally `--export-queue`, filtered by `--wake-session`).
 - **Wake gate ledger (`wake_consumed.txt`):** `hermes/subscribe_wake_check.py` prints only unconsumed items and `{"wakeAgent": bool}`, recording consumption explicitly via `--mark <message_id>` for at-most-once wake handling.
-- **Reply relay ledgers (`data/reply_relay_ledger.json`, `data/reply_relay_hashes.json`):** Deduplicate by output filename and response SHA-256 hash (last 500 hashes retained). First run seeds existing files without backfilling, a 600s freshness guard skips stale files, failed sends retry at most 3 times before being marked `failed`, and unknown send outcomes are not auto-resent.
+- **Reply relay ledgers (`data/reply_relay_ledger.json`, `data/reply_relay_hashes.json`):** Deduplicate by output filename and response SHA-256 hash (last 500 hashes retained). First run seeds existing files without backfilling, a 600s freshness guard skips stale files, and failed sends (including socket exceptions where outcome may be unknown) retry at most 3 times before being marked `failed`.
 - **Polling relay ledger (`relay-state.json`):** `relay/agent_reply_relay.py` separates `check`, `commit`, and `seed-except-latest` so callers explicitly commit relayed IDs.
 
 ### 5. No auto-execution

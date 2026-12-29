@@ -244,8 +244,8 @@ marker-guarded reply relay.
     `marker` (default `[agent-reply-relay]`) so `watcher.py` ignores it.
     Keep the marker identical across `watcher.py`, `reply_relay_watcher.py`,
     and `relay/agent_reply_relay.py`.
-  - Retries failed sends up to **3 times** before marking the file `failed`.
-    Unknown send outcomes are never automatically resent.
+  - Retries failed sends (including socket exceptions where outcome may be
+    unknown) up to **3 times** before marking the file `failed`.
 - **[Repo-observed]** `relay/agent_reply_relay.py` provides an optional polling
   backstop for Discord channel replies with explicit `check` / `commit` /
   `seed-except-latest` commands.
