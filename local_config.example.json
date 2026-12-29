@@ -1,0 +1,5 @@
+{
+  "marker": "[agent-reply-relay]",
+  "target_session_id": "<chat-session-id>",
+  "agent_cron_output_dir": "<agent-cron-output-directory>"
+}

@@ -1,0 +1,16 @@
+# Example user unit. Adjust the path before installing to
+# ~/.config/systemd/user/. Target session / output dir / marker come from
+# local_config.json beside the script (see local_config.example.json).
+[Unit]
+Description=Agent reply relay watcher (inotify agent output -> musegadget socket)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/muse-jobs/subscribe/reply_relay_watcher.py
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

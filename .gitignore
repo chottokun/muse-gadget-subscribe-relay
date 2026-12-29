@@ -1,0 +1,32 @@
+# runtime data / state (never commit)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
+state.json
+watcher_ledger.json
+watcher_queue.jsonl
+
+# local config (session ids) -- see config.example.json
+config.json
+local_config.json
+config.json.bak*
+
+# backups / rollback snapshots
+backup-*/
+*.bak
+*.bak-*
+
+# secrets / credentials
+.env
+.env.*
+*secret*
+*credential*
+*.key
+*.pem
+*.token
+
+# python
+__pycache__/
+*.pyc

@@ -1,0 +1,15 @@
+# Example user unit. Adjust paths and the wake-session id before installing
+# to ~/.config/systemd/user/. %h is the systemd home-directory specifier.
+[Unit]
+Description=Muse subscribe watcher (inotify) -> agent wake queue
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/muse-jobs/subscribe/watcher.py --export-queue %h/muse-jobs/subscribe-export/queue.jsonl --wake-session <chat-session-id>
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target
