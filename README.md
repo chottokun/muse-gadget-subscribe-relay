@@ -1,5 +1,10 @@
 # muse-gadget-subscribe-relay
 
+[![CI](https://github.com/chottokun/muse-gadget-subscribe-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/chottokun/muse-gadget-subscribe-relay/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+
+[English](README.md) | [日本語](README.ja.md)
+
 Always-on chat subscription inside an existing musegadget daemon process,
 a filesystem watcher that wakes a local agent, and the reply relay back
 into the chat.
@@ -47,6 +52,7 @@ agent reply --(cron output / Discord)--> reply relay --> chat (marker-prefixed)
 | `install.sh`, `rollback.sh`, `restart-subscribe.sh` | daemon deploy / rollback (sudo, owner-run) |
 | `config.example.json` | subscribed session ids template |
 | `local_config.example.json` | local relay config template |
+| `tools/check_public.py` | public-safety check (also run in CI) |
 | `test_subscribe.py`, `test_watcher.py` | synthetic tests |
 
 Not in git: `config.json` (session ids), `local_config.json`, `data/`
@@ -120,5 +126,10 @@ No stage executes commands or generates replies directly from inbound chat traff
 ```
 python3 test_subscribe.py
 python3 test_watcher.py
+python3 tools/check_public.py
 ./watcher.py --once --dry-run
 ```
+
+CI (GitHub Actions) runs syntax checks, the synthetic tests, `bash -n`
+on the shell scripts, and the public-safety check on Python 3.11-3.13
+for every push / pull request.
