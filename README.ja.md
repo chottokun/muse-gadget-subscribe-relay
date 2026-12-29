@@ -2,12 +2,28 @@
 
 [![CI](https://github.com/chottokun/muse-gadget-subscribe-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/chottokun/muse-gadget-subscribe-relay/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 [English](README.md) | [日本語](README.ja.md)
 
 既存の musegadget デーモンプロセス内での常時チャット購読、ローカル
 エージェントを起こすファイルシステムウォッチャー、そしてチャットへの
 返信中継です。
+
+## 前提要件
+
+このリポジトリは **単体では動作しません**。次が必要です:
+- **[Muse Gadget SDK (Linux)](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/linux)** —
+  `musegadget` デバイスデーモンをインストール・ペアリングし、
+  `systemd` サービス（`musegadget.service`）として稼働させていること。
+- **Linux**、**Python**（CI は 3.11–3.13 で検証）、初回ペアリング用の
+  **Bluetooth LE**。
+- <https://gadgets.muse.ai> から [SDK 利用規約](https://gadgets.muse.ai/sdk-terms)
+  に基づいて取得した **SDK トークン**。
+
+アーキテクチャ、イベントモデルの限界、セキュリティ運用、SDK バージョン
+依存性の詳細は [docs/sdk-deep-dive.ja.md](docs/sdk-deep-dive.ja.md) を
+参照してください。
 
 ## これは何か
 
@@ -180,3 +196,10 @@ python3 tools/check_public.py
 CI（GitHub Actions）は push / pull request ごとに Python 3.11–3.13 で
 構文チェック、合成テスト、シェルスクリプトの `bash -n`、公開安全
 チェックを実行します。
+
+## ライセンス
+
+**Apache License, Version 2.0** の下で公開されています（[LICENSE](LICENSE) を
+参照）。上流の [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/linux)
+と同じ Apache-2.0 に揃えることで再利用時の互換性を保ち、コントリビュータ・
+利用者双方への明示的な特許許諾（patent grant）を含めています。

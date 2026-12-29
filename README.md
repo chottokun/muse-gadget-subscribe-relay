@@ -2,12 +2,27 @@
 
 [![CI](https://github.com/chottokun/muse-gadget-subscribe-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/chottokun/muse-gadget-subscribe-relay/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 [English](README.md) | [日本語](README.ja.md)
 
 Always-on chat subscription inside an existing musegadget daemon process,
 a filesystem watcher that wakes a local agent, and the reply relay back
 into the chat.
+
+## Requirements
+
+This repository is **not standalone**. It requires:
+- **[Muse Gadget SDK (Linux)](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/linux)** —
+  the `musegadget` device daemon installed, paired, and running as a
+  `systemd` service (`musegadget.service`).
+- **Linux**, **Python** (3.11–3.13 tested in CI), and **Bluetooth LE**
+  for initial device pairing.
+- An **SDK token** obtained from <https://gadgets.muse.ai> under the
+  [SDK terms](https://gadgets.muse.ai/sdk-terms).
+
+For architecture, event-model limits, security notes, and SDK version
+sensitivity, see [docs/sdk-deep-dive.md](docs/sdk-deep-dive.md).
 
 ## What this is
 
@@ -133,3 +148,11 @@ python3 tools/check_public.py
 CI (GitHub Actions) runs syntax checks, the synthetic tests, `bash -n`
 on the shell scripts, and the public-safety check on Python 3.11-3.13
 for every push / pull request.
+
+## License
+
+Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE).
+The upstream [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/linux)
+is also licensed under Apache-2.0; aligning on the same license keeps
+reuse straightforward and includes an explicit patent grant for
+contributors and users.
