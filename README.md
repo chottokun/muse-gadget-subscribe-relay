@@ -77,6 +77,44 @@ Not in git: `config.json` (session ids), `local_config.json`, `data/`
   process against the same credential store; refresh tokens are
   single-use and a duplicated store can invalidate pairing.
 
+## References / design background
+
+Design reference:
+- [Meta Muse bidirectional architecture (nuits_jp, Zenn)](https://zenn.dev/nuits_jp/articles/2026-12-29-meta-muse-bidirectional-architecture)
+
+This repository implements that bidirectional architecture with the following principles:
+
+### 1. Send / subscribe separation
+Inbound observation and outbound delivery are separate paths:
+- **Subscribe (inbound):** `musegadget_subscribe.py` consumes `session.subscribe_chat(...)` streams for configured `session_ids` and records confirmed messages in SQLite (`data/subscribe.db`).
+- **Send (outbound):** `reply_relay_watcher.py` watches the agent cron output directory, extracts `## Response`, and submits a JSON line (`{"message": ..., "session_id": ...}`) to the existing daemon's Unix domain socket (`/run/musegadget/musegadget.sock`). `relay/agent_reply_relay.py` provides an optional polling backstop for Discord replies.
+- **Loop guard:** Outbound relayed messages begin with the configured relay marker (default `[agent-reply-relay]`). `watcher.py` skips messages starting with that marker so relayed replies do not re-trigger the inbound wake queue.
+
+### 2. Subscription inside the existing daemon process
+`musegadget_subscribe.py` subclasses `musegadget.service.Service` (`SubscribeService`) and runs `_subscribe_loop` tasks inside the same `asyncio` event loop as `session.run(stop)` while also serving the local Unix socket (`service.serve_local(config.socket_path())`).
+- **No new auth / single credential ownership:** `install.sh` configures a systemd drop-in for `musegadget.service` so only one daemon process ever touches the identity, pairing, and credential store. Because refresh tokens are single-use, running a separate subscribing process against the same credentials risks invalidating pairing.
+
+### 3. `inotify` as wake hint + confirm query + 60s safety net
+`watcher.py` treats filesystem notifications as hints rather than sources of truth:
+- **Wake hint:** It watches the parent directory of `subscribe.db` (`IN_MODIFY | IN_CREATE | IN_MOVED_TO`, covering SQLite WAL sibling files) via `libc` inotify with a 100ms debounce and event draining.
+- **Confirm query:** Each wake runs `reconcile()`, which opens `subscribe.db` read-only (`file:...?mode=ro`, `busy_timeout=2000`) and queries rows where `captured_at >= now - freshness` (default 600s). It filters by configured `session_ids`, `source == "live"`, unseen `message_id`, and the loop-guard marker.
+- **Safety net:** `reconcile()` runs immediately on startup and again whenever 60s pass without a reconcile, ensuring missed filesystem events cannot stall delivery.
+- `reply_relay_watcher.py` uses the same pattern on the agent cron output directory (inotify with 300ms debounce, startup reconcile, and a 30s safety net).
+
+### 4. Ledger separation, deduplication, and at-most-once semantics
+Each stage maintains its own durable ledger so stages stay decoupled and duplicate events do not cascade:
+- **Subscribe store (`data/subscribe.db`):** SQLite `WAL` + `synchronous=FULL` with `message_id PRIMARY KEY` and `INSERT OR IGNORE`, plus atomic `data/state.json` counters.
+- **Watcher ledger (`data/watcher_ledger.json`):** Stores up to 5,000 seen `message_id`s atomically (mode `0600`). Accepted messages are appended with `fsync` to `data/watcher_queue.jsonl` (and optionally `--export-queue`, filtered by `--wake-session`).
+- **Wake gate ledger (`wake_consumed.txt`):** `hermes/subscribe_wake_check.py` prints only unconsumed items and `{"wakeAgent": bool}`, recording consumption explicitly via `--mark <message_id>` for at-most-once wake handling.
+- **Reply relay ledgers (`data/reply_relay_ledger.json`, `data/reply_relay_hashes.json`):** Deduplicate by output filename and response SHA-256 hash (last 500 hashes retained). First run seeds existing files without backfilling, a 600s freshness guard skips stale files, failed sends retry at most 3 times before being marked `failed`, and unknown send outcomes are not auto-resent.
+- **Polling relay ledger (`relay-state.json`):** `relay/agent_reply_relay.py` separates `check`, `commit`, and `seed-except-latest` so callers explicitly commit relayed IDs.
+
+### 5. No auto-execution
+No stage executes commands or generates replies directly from inbound chat traffic:
+- `musegadget_subscribe.py` only captures confirmed assistant events (`delta.message_done` / `message.assistant`, excluding `commentary`) into SQLite; it performs no execution, reply, or notification.
+- `watcher.py` only writes fresh, deduplicated, non-relayed records to queue files.
+- `hermes/subscribe_wake_check.py` is a static gate that reports pending items and `wakeAgent` status without running side effects.
+
 ## Tests
 
 ```
