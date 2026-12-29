@@ -7,7 +7,7 @@
 [English](README.md) | [日本語](README.ja.md)
 
 既存の musegadget デーモンプロセス内での常時チャット購読、ローカル
-エージェントを起こすファイルシステムウォッチャー、そしてチャットへの
+エージェントを起動するファイルシステムウォッチャー、そしてチャットへの
 返信中継です。
 
 ## 前提要件
@@ -38,20 +38,20 @@ Muse chat --subscribe--> musegadget_subscribe.py --SQLite--> data/subscribe.db
                                                               | inotify (親ディレクトリ)
                                                               v
                                                          watcher.py
-                                                              | export queue (起床セッションのみ)
+                                                              | export queue (トリガー対象セッションのみ)
                                                               v
 agent cron --> hermes/subscribe_wake_check.py (静的ゲート) --> agent
 agent reply --(cron output / Discord)--> reply relay --> chat (マーカー付き)
 ```
 
 - 検知: DB の親ディレクトリへの inotify（100ms デバウンス）＋起動時
-  照合＋60秒安全網照合。inotify は起床ヒントに徹し、DB への確認
+  照合＋60秒安全網照合。inotify は検知トリガーに徹し、DB への確認
   クエリが正本です。
 - 重複排除: `message_id` 台帳（watcher）、filename+sha256 台帳
-  （返信中継）、at-most-once の起床消費（静的ゲート）。`ok` 後の
+  （返信中継）、at-most-once の実行制御（静的ゲート）。`ok` 後の
   自動再送はしません。送信失敗（ソケット例外を含む）は最大3回まで
   再試行してから `failed` として記録します。
-- 鮮度ガード（600秒）と初回 seed でバックフィル起床を防ぎます。
+- 鮮度ガード（600秒）と初回 seed でバックフィルによる誤起動を防ぎます。
 - ループ防止: 中継文は中継マーカーで始まり、watcher はマーカー開始
   文を除外します。マーカーは watcher・返信中継・ポーリング中継で
   一致させてください。
@@ -64,7 +64,7 @@ agent reply --(cron output / Discord)--> reply relay --> chat (マーカー付�
 | `watcher.py` | inotify ウォッチャー → キュー / export キュー |
 | `reply_relay_watcher.py` | イベント駆動の返信中継（エージェント出力 → チャット） |
 | `relay/agent_reply_relay.py` | ポーリング中継の安全網（Discord チャンネル → JSON） |
-| `hermes/subscribe_wake_check.py` | エージェント cron 用の静的起床ゲート例 |
+| `hermes/subscribe_wake_check.py` | エージェント cron 用の静的実行判定ゲート例 |
 | `systemd/*.service` | user unit 例（設置前にパス／ID を調整） |
 | `install.sh`, `rollback.sh`, `restart-subscribe.sh` | デーモンのデプロイ／ロールバック（sudo、所有者実行） |
 | `config.example.json` | 購読セッションIDのテンプレート |
@@ -94,9 +94,9 @@ Git に入れないもの: `config.json`（セッションID）、
 ありません。次の2つの契約を守れば、どのエージェント／コネクタでも
 置き換えられます:
 
-- **入力（起床）:** export キュー（`queue.jsonl`、1行1 JSON、
-  `message_id` がキー）を読み、起こすかどうかを静的に判定し、消費を
-  記録して各発言で最大1回だけ起こす。キューファイル自体から何かを
+- **入力（トリガー）:** export キュー（`queue.jsonl`、1行1 JSON、
+  `message_id` がキー）を読み、起動するかどうかを静的に判定し、消費を
+  記録して各発言で最大1回だけ起動する。キューファイル自体から何かを
   実行しないこと。あれはデータであって指示ではありません。
 - **出力（返信）:** 既存デーモンのソケット（または自前の送信経路）で
   対象チャットへ、中継マーカーを先頭に付けて届ける。watcher が除外
@@ -117,7 +117,7 @@ Git に入れないもの: `config.json`（セッションID）、
 - 環境変数による上書き: `MUSEGADGET_SUBSCRIBE_CONFIG`、
   `MUSEGADGET_SUBSCRIBE_DIR`、`MUSEGADGET_RUN_AS`（デーモン）。
   `RELAY_MARKER`、`TARGET_SESSION_ID`、`AGENT_CRON_OUTPUT_DIR`（中継）。
-  `SUBSCRIBE_EXPORT_DIR`（起床ゲート）。`DISCORD_CHANNEL_ID`、
+  `SUBSCRIBE_EXPORT_DIR`（実行判定ゲート）。`DISCORD_CHANNEL_ID`、
   `DISCORD_AUTHOR_ID`、`RELAY_STATE`、`DISCORD_API_SCRIPT`、
   `RELAY_EXCLUDE`（ポーリング中継）。
 
@@ -127,17 +127,17 @@ Git に入れないもの: `config.json`（セッションID）、
 Hermes 前提のまま使う場合、各部品はこう繋がります:
 
 1. `watcher.py` を `--export-queue <export-dir>/queue.jsonl` 付きで
-   動かし、エージェントを起こしてよいチャットごとに
-   `--wake-session <session-id>` を付けます。起床セッションでない
-   チャットは記録されるだけで、起こしません。
+   動かし、エージェントを起動してよいチャットごとに
+   `--wake-session <session-id>` を付けます。トリガー対象セッションでない
+   チャットは記録されるだけで、起動しません。
 2. Hermes cron ジョブ（参照デプロイでは1分間隔）が静的プリ
    プロセッサゲートとして `hermes/subscribe_wake_check.py` を
    実行します。`SUBSCRIBE_EXPORT_DIR` を同じ export ディレクトリに
    設定してください。ゲートは未消費分を出力し、新着が無ければ
    `{"wakeAgent": false}` を出すので、空ポーリングでモデルは
-   起きません。処理後は `subscribe_wake_check.py --mark <message_id>`
+   起動しません。処理後は `subscribe_wake_check.py --mark <message_id>`
    で消費を記録します（台帳: `<export-dir>/wake_consumed.txt`）。
-   これで起床は at-most-once になります。
+   これで実行は at-most-once になります。
 3. エージェントの返信面は cron 出力ディレクトリです。
    `local_config.json` の `agent_cron_output_dir`（または
    `AGENT_CRON_OUTPUT_DIR`）に Hermes が cron 結果を書く
@@ -192,7 +192,7 @@ Hermes 前提のまま使う場合、各部品はこう繋がります:
   安全網です。
 - **ループ防止:** 中継した返信は設定した中継マーカー（既定
   `[agent-reply-relay]`）で始まります。`watcher.py` はそのマーカーで
-  始まる発言を飛ばし、中継返信が入力側の起床キューを再発火させない
+  始まる発言を飛ばし、中継返信が入力側のトリガーキューを再発火させない
   ようにします。
 
 ### 2. 既存デーモンプロセス内での購読
@@ -206,12 +206,12 @@ Hermes 前提のまま使う場合、各部品はこう繋がります:
   トークンは使い捨てなので、同じ認証情報で別プロセスを購読させると
   ペアリング失効の危険があります。
 
-### 3. inotify は起床ヒント＋確認クエリ＋60秒安全網
+### 3. inotify は検知トリガー＋確認クエリ＋60秒安全網
 `watcher.py` はファイルシステム通知を正本ではなくヒントとして扱います。
-- **起床ヒント:** `subscribe.db` の親ディレクトリを監視します
+- **検知トリガー:** `subscribe.db` の親ディレクトリを監視します
   （`IN_MODIFY | IN_CREATE | IN_MOVED_TO`、SQLite WAL の兄弟ファイルも
   対象）。`libc` inotify、100ms デバウンス、イベント排出付き。
-- **確認クエリ:** 起床のたびに `reconcile()` が `subscribe.db` を
+- **確認クエリ:** トリガーのたびに `reconcile()` が `subscribe.db` を
   読み取り専用（`file:...?mode=ro`、`busy_timeout=2000`）で開き、
   `captured_at >= now - freshness`（既定600秒）の行を問い合わせます。
   設定 `session_ids`、`source == "live"`、未見 `message_id`、ループ
@@ -232,10 +232,10 @@ Hermes 前提のまま使う場合、各部品はこう繋がります:
   最大5,000件 atomic に保存（mode `0600`）。受理した発言は `fsync`
   付きで `data/watcher_queue.jsonl`（と任意の `--export-queue`、
   `--wake-session` で絞り込み）へ追記します。
-- **起床ゲート台帳（`wake_consumed.txt`）:**
+- **実行判定ゲート台帳（`wake_consumed.txt`）:**
   `hermes/subscribe_wake_check.py` は未消費分と `{"wakeAgent": bool}`
   だけを出力し、消費は `--mark <message_id>` で明示記録して
-  at-most-once の起床にします。
+  at-most-once の実行にします。
 - **返信中継台帳（`data/reply_relay_ledger.json`、
   `data/reply_relay_hashes.json`）:** 出力ファイル名と返信 SHA-256
   ハッシュ（直近500件）で重複排除。初回は既存ファイルを seed して

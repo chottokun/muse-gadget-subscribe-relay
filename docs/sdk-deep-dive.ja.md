@@ -4,7 +4,7 @@
 
 このドキュメントは、本リポジトリが
 [Muse Gadget SDK (Linux)](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/linux)
-をどのように利用して、常時チャット購読・ファイルシステム駆動の起床制御・
+をどのように利用して、常時チャット購読・ファイルシステム駆動のトリガー制御・
 マーカー付き返信中継を実現しているかを技術的に掘り下げた解説です。
 
 > **根拠の表記:** 記述の出所を次のように区別しています。
@@ -88,7 +88,7 @@
                 │ + 起動時 & 60秒安全網照合                      │ inotify (300ms) + 30秒
                 ▼                                                │
            watcher.py                                   agent cron 出力ディレクトリ
-                │ export キュー (起床セッションのみ)             ▲
+                │ export キュー (トリガー対象セッションのみ)             ▲
                 ▼                                                │
   hermes/subscribe_wake_check.py ──► ローカルエージェント ───────┘
          （静的ゲート、at-most-once）
@@ -177,7 +177,7 @@
 - **[本リポジトリ観測]** そのため、**切断中の取りこぼし（ギャップ）は購読
   だけでは証明もバックフィルもできません。** 本リポジトリには履歴 API は
   存在せず、存在するとも主張しません。下流の 600秒鮮度ガード・初回 seed・
-  分離台帳は「取りこぼしの復元」ではなく「意図しないバックフィル起床の防止」
+  分離台帳は「取りこぼしの復元」ではなく「意図しないバックフィルによる誤起動の防止」
   のための仕組みです。
 
 ---
@@ -194,9 +194,9 @@
   および任意の `session_ids` / `stopped`）は `state.json.tmp` → `os.replace`
   で `data/state.json` へ atomic に書き出します。
 
-### 起床検知（`watcher.py`）
+### トリガー検知（`watcher.py`）
 - **[本リポジトリ観測]** `watcher.py` はファイルシステム通知を正本ではなく
-  **起床ヒント** として扱います。
+  **検知トリガー** として扱います。
   - `libc` の `inotify`（`inotify_init1(O_NONBLOCK)`）で `subscribe.db` の
     **親ディレクトリ** を監視（`IN_MODIFY | IN_CREATE | IN_MOVED_TO`、SQLite WAL
     の兄弟ファイルもカバー）。
@@ -215,10 +215,10 @@
     （mode `0600`）へ追記し、任意で `--export-queue`（`--wake-session` で
     絞り込み）にも追記します。
 
-### at-most-once 起床ゲート（`hermes/subscribe_wake_check.py`）
+### at-most-once 実行判定ゲート（`hermes/subscribe_wake_check.py`）
 - **[本リポジトリ観測]** `queue.jsonl` の未消費レコードと
   `{"wakeAgent": bool}` を出力します。消費済み記録は `--mark <message_id>` で
-  `wake_consumed.txt` へ明示追記し、1メッセージあたりの起床を at-most-once に
+  `wake_consumed.txt` へ明示追記し、1メッセージあたりの実行を at-most-once に
   します。
 
 ### 返信中継（`reply_relay_watcher.py` / `relay/agent_reply_relay.py`）
