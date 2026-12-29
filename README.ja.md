@@ -75,6 +75,39 @@ Git に入れないもの: `config.json`（セッションID）、
 `local_config.json`、`data/`（DB・キュー・台帳・state）、バックアップ、
 認証情報。`.gitignore` を参照してください。
 
+## エージェント連携: Hermes 前提と汎用コネクタ
+
+このリポジトリの中核はエージェント非依存ですが、同梱の参照デプロイは
+受け側に **[Hermes Agent](https://github.com/NousResearch/hermes-agent)**
+を前提にしています。購読経路自体の必須要件ではないので、明示します:
+
+| 層 | 汎用か Hermes 固有か | 契約 |
+|---|---|---|
+| `musegadget_subscribe.py` | 汎用 | 確定発言 -> SQLite（`data/subscribe.db`）、`message_id` で重複排除 |
+| `watcher.py` | 汎用 | 新鮮・重複排除済み・中継でない記録 -> `data/watcher_queue.jsonl`（任意で `--export-queue`） |
+| `hermes/subscribe_wake_check.py` | **Hermes 固有の例** | Hermes cron プリプロセッサ用の静的ゲート。未消費キューと `{"wakeAgent": bool}` を出力し、消費は `--mark <message_id>` で記録 |
+| `reply_relay_watcher.py` | **Hermes 形** | エージェント cron 出力ディレクトリを監視し `## Response` 節を取り出して、マーカー付きでデーモンソケットへ送る |
+| `relay/agent_reply_relay.py` | 任意 / Discord 形 | ポーリング安全網。Discord チャンネルの発言 -> JSON（呼び出し側がチャットへ中継） |
+
+つまり Hermes は実例での前提エージェントであって、必須依存では
+ありません。次の2つの契約を守れば、どのエージェント／コネクタでも
+置き換えられます:
+
+- **入力（起床）:** export キュー（`queue.jsonl`、1行1 JSON、
+  `message_id` がキー）を読み、起こすかどうかを静的に判定し、消費を
+  記録して各発言で最大1回だけ起こす。キューファイル自体から何かを
+  実行しないこと。あれはデータであって指示ではありません。
+- **出力（返信）:** 既存デーモンのソケット（または自前の送信経路）で
+  対象チャットへ、中継マーカーを先頭に付けて届ける。watcher が除外
+  できるのでループになりません。エージェントが `## Response` ファイル
+  をディレクトリに書く形なら同梱の返信中継がそのまま使えます。
+  違う形なら、その1段階だけ適応してください。
+
+他のエージェントフレームワーク、素のスクリプト、チャット基盤の
+ボットでも、この契約の後ろに置けます。変えてはいけないのは分離です:
+購読は記録だけ、ゲートは判定だけ、エージェントはマーカー付き出力
+経路でのみ返信します。
+
 ## 設定
 
 - `config.json`: `{"session_ids": [...]}` — 購読するチャット。
@@ -86,6 +119,44 @@ Git に入れないもの: `config.json`（セッションID）、
   `SUBSCRIBE_EXPORT_DIR`（起床ゲート）。`DISCORD_CHANNEL_ID`、
   `DISCORD_AUTHOR_ID`、`RELAY_STATE`、`DISCORD_API_SCRIPT`、
   `RELAY_EXCLUDE`（ポーリング中継）。
+
+
+### Hermes 側の設定（参照デプロイ）
+
+Hermes 前提のまま使う場合、各部品はこう繋がります:
+
+1. `watcher.py` を `--export-queue <export-dir>/queue.jsonl` 付きで
+   動かし、エージェントを起こしてよいチャットごとに
+   `--wake-session <session-id>` を付けます。起床セッションでない
+   チャットは記録されるだけで、起こしません。
+2. Hermes cron ジョブ（参照デプロイでは1分間隔）が静的プリ
+   プロセッサゲートとして `hermes/subscribe_wake_check.py` を
+   実行します。`SUBSCRIBE_EXPORT_DIR` を同じ export ディレクトリに
+   設定してください。ゲートは未消費分を出力し、新着が無ければ
+   `{"wakeAgent": false}` を出すので、空ポーリングでモデルは
+   起きません。処理後は `subscribe_wake_check.py --mark <message_id>`
+   で消費を記録します（台帳: `<export-dir>/wake_consumed.txt`）。
+   これで起床は at-most-once になります。
+3. エージェントの返信面は cron 出力ディレクトリです。
+   `local_config.json` の `agent_cron_output_dir`（または
+   `AGENT_CRON_OUTPUT_DIR`）に Hermes が cron 結果を書く
+   ディレクトリを設定してください。`reply_relay_watcher.py` が
+   新規ファイルを拾い、`## Response` を取り出してマーカー付きで
+   `target_session_id` へ中継します。
+4. `marker` は `local_config.json`、watcher の除外、ポーリング
+   中継（`RELAY_MARKER`）で同一にしてください。不一致はどちらかの
+   向きでループ防止を壊します。
+
+### Hermes 以外のエージェントへ適応する場合
+
+- 手順2を、同じ `queue.jsonl` を読む自前の静的ゲートに置き換えて
+  ください。消費台帳と at-most-once の規則は維持します。
+- 手順3を、自分のエージェントの返信が生まれる形（ファイル、
+  webhook、ボットの発言など）に置き換え、マーカー付きでデーモン
+  ソケットへ送ってください。購読デーモンと watcher は無変更です。
+- ローカル値（セッションID、ディレクトリ、チャンネル／著者ID）は
+  gitignore 対象の `config.json` / `local_config.json` か環境変数に
+  置き、追跡ファイルには決して入れないでください。
 
 ## デプロイ／ロールバック
 

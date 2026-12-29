@@ -73,6 +73,41 @@ agent reply --(cron output / Discord)--> reply relay --> chat (marker-prefixed)
 Not in git: `config.json` (session ids), `local_config.json`, `data/`
 (DB, queues, ledgers, state), backups, credentials. See `.gitignore`.
 
+## Agent integration: Hermes premise vs. generic connectors
+
+The core of this repository is agent-agnostic, but the reference
+deployment in it **does assume [Hermes Agent](https://github.com/NousResearch/hermes-agent)**
+on the receiving side. That assumption should be explicit, because it
+is not a requirement of the subscribe path itself:
+
+| layer | generic or Hermes-specific? | contract |
+|---|---|---|
+| `musegadget_subscribe.py` | generic | confirmed messages -> SQLite (`data/subscribe.db`), deduped by `message_id` |
+| `watcher.py` | generic | fresh, deduped, non-relay records -> `data/watcher_queue.jsonl` (and optional `--export-queue`) |
+| `hermes/subscribe_wake_check.py` | **Hermes-specific example** | static gate for a Hermes cron preprocessor: prints unconsumed queue items plus `{"wakeAgent": bool}`; consumption is recorded with `--mark <message_id>` |
+| `reply_relay_watcher.py` | **Hermes-shaped** | watches an agent cron output directory, extracts the `## Response` section, sends it marker-first through the daemon socket |
+| `relay/agent_reply_relay.py` | optional / Discord-shaped | polling backstop: Discord channel messages -> JSON for a caller that relays them into the chat |
+
+So: Hermes is the assumed agent in the worked example, not a hard
+dependency. Any agent or connector can take its place if it honours
+the same two contracts:
+
+- **Inbound (wake):** consume the export queue (`queue.jsonl`, one JSON
+  object per line, keyed by `message_id`), decide statically whether
+  to wake, and record consumption so each message wakes the agent at
+  most once. Do not execute anything from the queue file itself; it is
+  data, not instructions.
+- **Outbound (reply):** deliver the reply into the target chat through
+  the existing daemon socket (or your own send path), prefixed with
+  the relay marker, so the watcher can exclude it and no loop forms.
+  If your agent writes `## Response` files into a directory, the
+  shipped reply relay works as-is; otherwise adapt that one stage.
+
+Other agent frameworks, a plain script, or a chat-platform bot can all
+sit behind these contracts. What must not change is the separation:
+subscribe only records, the gate only decides, the agent only replies
+through the marked outbound path.
+
 ## Configuration
 
 - `config.json`: `{"session_ids": [...]}` — chats to subscribe to.
@@ -84,6 +119,44 @@ Not in git: `config.json` (session ids), `local_config.json`, `data/`
   `SUBSCRIBE_EXPORT_DIR` (wake gate); `DISCORD_CHANNEL_ID`,
   `DISCORD_AUTHOR_ID`, `RELAY_STATE`, `DISCORD_API_SCRIPT`,
   `RELAY_EXCLUDE` (polling relay).
+
+
+### Hermes-side configuration (reference deployment)
+
+If you keep the Hermes premise, the pieces wire together like this:
+
+1. `watcher.py` runs with `--export-queue <export-dir>/queue.jsonl`
+   and one `--wake-session <session-id>` per chat that may wake the
+   agent. Chats without a wake session are recorded but never wake it.
+2. A Hermes cron job (1-minute interval in the reference deployment)
+   runs `hermes/subscribe_wake_check.py` as its static preprocessor
+   gate. Set `SUBSCRIBE_EXPORT_DIR` to the same export directory.
+   The gate prints unconsumed items and `{"wakeAgent": false}` when
+   there is nothing new, so the agent model is not woken on empty
+   polls. After handling an item, consumption is recorded with
+   `subscribe_wake_check.py --mark <message_id>`
+   (ledger: `<export-dir>/wake_consumed.txt`), giving at-most-once
+   wake semantics.
+3. The agent's reply surface is its cron output directory: set
+   `agent_cron_output_dir` in `local_config.json` (or
+   `AGENT_CRON_OUTPUT_DIR`) to the directory Hermes writes cron
+   results into. `reply_relay_watcher.py` picks up new files, extracts
+   `## Response`, and relays it marker-first into
+   `target_session_id`.
+4. `marker` must be identical in `local_config.json`, the watcher
+   exclusion, and any polling relay (`RELAY_MARKER`). A mismatch
+   breaks the loop guard in one direction or the other.
+
+### Adapting to a non-Hermes agent
+
+- Replace step 2 with your own static gate reading the same
+  `queue.jsonl`; keep the consumption ledger and at-most-once rule.
+- Replace step 3 with whatever produces your agent's replies (a file,
+  a webhook, a bot message), then send marker-first through the
+  daemon socket. The subscribe daemon and watcher need no changes.
+- Keep local values (session ids, directories, channel/author ids)
+  in the gitignored `config.json` / `local_config.json` or in
+  environment variables, never in tracked files.
 
 ## Deploy / rollback
 
