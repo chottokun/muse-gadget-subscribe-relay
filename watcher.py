@@ -39,12 +39,15 @@ class Watcher:
         if not sessions: return []
         con=sqlite3.connect(f"file:{self.db}?mode=ro",uri=True,timeout=2)
         con.execute("PRAGMA busy_timeout=2000")
-        rows=con.execute("SELECT message_id,session_id,text,captured_at,source FROM messages WHERE captured_at>=? ORDER BY captured_at",(now-self.freshness,)).fetchall()
+        cols=[r[1] for r in con.execute("PRAGMA table_info(messages)")]
+        speaker_expr="speaker" if "speaker" in cols else "'assistant'"
+        rows=con.execute(f"SELECT message_id,session_id,text,captured_at,source,{speaker_expr} FROM messages WHERE captured_at>=? ORDER BY captured_at",(now-self.freshness,)).fetchall()
         con.close(); out=[]
-        for mid,sid,text,ts,src in rows:
+        for mid,sid,text,ts,src,speaker in rows:
             if sid not in sessions or src!="live" or mid in self.seen: continue
             if (text or "").lstrip().startswith(MARKER): continue  # relay loop guard
-            out.append({"message_id":mid,"session_id":sid,"text":text,"captured_at":ts,"source":src})
+            if speaker not in ("user","assistant"): speaker="assistant"  # legacy rows
+            out.append({"message_id":mid,"session_id":sid,"speaker":speaker,"text":text,"captured_at":ts,"source":src})
         if out and not dry:
             self.queue.parent.mkdir(parents=True,exist_ok=True)
             with open(self.queue,"a",encoding="utf-8") as f:

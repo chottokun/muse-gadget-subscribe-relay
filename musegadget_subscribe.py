@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Always-on subscribe inside existing musegadget daemon: same process/session,
 no new auth, no credential duplication. Records confirmed messages only
-(delta.message_done/message.assistant) for configured session_ids, dedupe by
+(message.user/delta.message_done/message.assistant) for configured
+session_ids, with speaker=user|assistant, dedupe by
 message_id. No auto execution/reply/notification."""
 from __future__ import annotations
 import asyncio, json, logging, os, pwd, re, signal, sqlite3, time
@@ -25,7 +26,12 @@ def load_session_ids(path=None):
 def extract_message(event):
     if event.get("type") != "event":
         return None
-    if event.get("event") not in ("delta.message_done", "message.assistant"):
+    kind = event.get("event")
+    if kind == "message.user":
+        speaker = "user"
+    elif kind in ("delta.message_done", "message.assistant"):
+        speaker = "assistant"
+    else:
         return None
     payload = event.get("payload")
     if not isinstance(payload, dict):
@@ -46,8 +52,11 @@ def extract_message(event):
             text = transcript_text(payload.get("transcript"), message_id) or transcript_text(payload, message_id)
         except Exception:
             text = ""
+    if speaker == "user" and not text:
+        return None
     return {"message_id": message_id,
             "session_id": session_id if isinstance(session_id, str) else "",
+            "speaker": speaker,
             "text": text[:65536]}
 
 class Store:
@@ -58,7 +67,11 @@ class Store:
         self.db = sqlite3.connect(self.db_path)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")
-        self.db.execute("CREATE TABLE IF NOT EXISTS messages(message_id TEXT PRIMARY KEY, session_id TEXT, text TEXT, captured_at REAL, source TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS messages(message_id TEXT PRIMARY KEY, session_id TEXT, text TEXT, captured_at REAL, source TEXT, speaker TEXT DEFAULT 'assistant')")
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(messages)")]
+        if "speaker" not in cols:  # migrate pre-speaker DBs; old rows were assistant-only
+            self.db.execute("ALTER TABLE messages ADD COLUMN speaker TEXT DEFAULT 'assistant'")
+        self.db.execute("UPDATE messages SET speaker='assistant' WHERE speaker IS NULL OR speaker=''")
         self.db.commit()
         self.captured = 0; self.duplicates = 0
         if owner:
@@ -70,8 +83,9 @@ class Store:
             except (KeyError, OSError):
                 pass
     def record(self, msg, source="live"):
-        cur = self.db.execute("INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?)",
-            (msg["message_id"], msg["session_id"], msg["text"], time.time(), source))
+        speaker = msg.get("speaker") if msg.get("speaker") in ("user", "assistant") else "assistant"
+        cur = self.db.execute("INSERT OR IGNORE INTO messages(message_id,session_id,text,captured_at,source,speaker) VALUES(?,?,?,?,?,?)",
+            (msg["message_id"], msg["session_id"], msg["text"], time.time(), source, speaker))
         self.db.commit()
         if cur.rowcount:
             self.captured += 1; return True
@@ -113,7 +127,7 @@ def make_service_class():
                         if msg["session_id"] and msg["session_id"] != session_id: continue
                         new = store.record(msg)
                         store.write_state({"session_ids": load_session_ids()})
-                        log.info("subscribe: message_done %s (%s, %d chars)",
+                        log.info("subscribe: %s %s (%s, %d chars)", msg.get("speaker","assistant"),
                                  "captured" if new else "duplicate", session_id[:8], len(msg["text"]))
                     log.warning("subscribe: stream ended for %s; retry in %.0fs", session_id[:8], delay)
                 except asyncio.CancelledError:

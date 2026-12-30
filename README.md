@@ -27,9 +27,12 @@ sensitivity, see [docs/sdk-deep-dive.md](docs/sdk-deep-dive.md).
 ## What this is
 
 The subscription runs in the same process / same session as the existing
-device daemon: no new auth, no credential duplication. Confirmed messages
-(`delta.message_done` / `message.assistant`, commentary excluded) for the
-configured session ids are recorded in SQLite, deduped by `message_id`.
+device daemon: no new auth, no credential duplication. Confirmed messages (`message.user` -> `speaker=user`;
+`delta.message_done` / `message.assistant` -> `speaker=assistant`,
+commentary excluded) for the configured session ids are recorded in
+SQLite with their `speaker`, deduped by `message_id`. Queue/export
+records carry `speaker` through, so consumers can tell the human's own
+words from the assistant's; legacy rows without it read as `assistant`.
 Nothing is auto-executed or auto-replied from the subscription itself.
 
 ```
@@ -206,7 +209,7 @@ Each stage maintains its own durable ledger so stages stay decoupled and duplica
 
 ### 5. No auto-execution
 No stage executes commands or generates replies directly from inbound chat traffic:
-- `musegadget_subscribe.py` only captures confirmed assistant events (`delta.message_done` / `message.assistant`, excluding `commentary`) into SQLite; it performs no execution, reply, or notification.
+- `musegadget_subscribe.py` only captures confirmed user/assistant events (`message.user`, `delta.message_done` / `message.assistant`, excluding `commentary`) into SQLite with `speaker`; it performs no execution, reply, or notification.
 - `watcher.py` only writes fresh, deduplicated, non-relayed records to queue files.
 - `hermes/subscribe_wake_check.py` is a static gate that reports pending items and `wakeAgent` status without running side effects.
 

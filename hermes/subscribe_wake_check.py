@@ -21,6 +21,8 @@ def main():
             except Exception: continue
             mid = item.get('message_id')
             if not mid or mid in done: continue
+            if item.get('speaker') not in ('user', 'assistant'):
+                item['speaker'] = 'assistant'  # legacy queue rows were assistant-only
             lines.append(json.dumps(item, ensure_ascii=False, sort_keys=True))
     for line in lines: print(line)
     print(json.dumps({'wakeAgent': bool(lines)}))

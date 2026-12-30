@@ -29,8 +29,11 @@
 
 購読は既存デバイスデーモンと同じプロセス／同じセッションで動きます。
 新規認証も認証情報の複製もありません。設定したセッションIDについて
-確定発言（`delta.message_done` / `message.assistant`、commentary 除外）
-だけを SQLite に記録し、`message_id` で重複排除します。購読自体から
+確定発言（`message.user` は `speaker=user`、`delta.message_done` /
+`message.assistant` は `speaker=assistant`、commentary 除外）を
+発言者 `speaker` 付きで SQLite に記録し、`message_id` で重複排除します。
+キュー／export にも `speaker` が通り、人間の発言と assistant の発言を
+区別できます（旧行は `assistant` 扱い）。購読自体から
 自動実行・自動返信はしません。
 
 ```
@@ -249,8 +252,8 @@ Hermes 前提のまま使う場合、各部品はこう繋がります:
 
 ### 5. 自動実行なし
 どの段階も、入ってきたチャットから直接コマンド実行や返信生成をしません。
-- `musegadget_subscribe.py` は確定した assistant イベント
-  （`delta.message_done` / `message.assistant`、commentary 除外）を
+- `musegadget_subscribe.py` は確定した user/assistant イベント
+  （`message.user`、`delta.message_done` / `message.assistant`、commentary 除外）を `speaker` 付きで
   SQLite に記録するだけです。実行・返信・通知はしません。
 - `watcher.py` は新鮮で重複排除済み・中継でない記録をキューに書く
   だけです。
